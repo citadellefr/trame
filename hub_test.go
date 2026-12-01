@@ -668,6 +668,7 @@ type watched struct {
 	File
 	mu    sync.Mutex
 	saved []string
+	held  chan struct{}
 }
 
 func (w *watched) ReadMeta(*ot.Tree, []byte) error { return nil }
@@ -679,6 +680,10 @@ func (w *watched) Saved(doc *ot.Tree, data []byte) {
 	w.mu.Lock()
 	w.saved = append(w.saved, string(text)+"|"+string(data))
 	w.mu.Unlock()
+	if w.held != nil {
+		w.held <- struct{}{}
+		w.held <- struct{}{}
+	}
 }
 
 func (w *watched) calls() []string {
@@ -699,10 +704,14 @@ func watchedHub(store Store) (*Hub, *watched) {
 func TestSavedIsToldOfASaveBeforeThePeers(t *testing.T) {
 	store := trametest.NewStore()
 	h, file := watchedHub(store)
+	file.held = make(chan struct{})
 	a, _, _ := join(t, h, "a.txt", Peer{ID: "1"})
 	a.Send(`{"t":"op","n":1,"v":0,"d":[{"o":"txt","id":"body","x":[{"i":"X"}]}]}`)
 	a.Expect("ack")
 	<-store.Saves
+	<-file.held
+	a.Quiet()
+	<-file.held
 	a.Expect("saved")
 	if got := file.calls(); len(got) != 1 || got[0] != "X|X" || store.File("a.txt") != "X" {
 		t.Fatalf("saved %q, store %q", got, store.File("a.txt"))
