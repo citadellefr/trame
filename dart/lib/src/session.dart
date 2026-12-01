@@ -346,8 +346,8 @@ class DocSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    unawaited(_writeDraft());
     _disposed = true;
-    _draftTimer?.cancel();
     unawaited(stop());
     unawaited(_changes.close());
     unawaited(_authored.close());
@@ -447,7 +447,11 @@ class DocSession extends ChangeNotifier {
     _draftTimer ??= Timer(draftDelay, () => unawaited(_writeDraft()));
   }
 
+  /// Writes at once the draft the session would write in a moment, if any.
+  Future<void> flushDraft() => _writeDraft();
+
   Future<void> _writeDraft() async {
+    _draftTimer?.cancel();
     _draftTimer = null;
     final store = drafts;
     if (store == null || _disposed) return;
@@ -502,6 +506,9 @@ class DocSession extends ChangeNotifier {
       _draftWritten = true;
       _changes.add(doc.toEdit());
       notifyListeners();
+    } on FormatException catch (error) {
+      if (!_disposed) _rejections.add('$error');
+      store.clear().ignore();
     } on Object catch (error) {
       if (!_disposed) _rejections.add('$error');
     }

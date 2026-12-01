@@ -30,3 +30,10 @@ type MetaFile interface {
 	ReadMeta(doc *ot.Tree, meta []byte) error
 	EncodeMeta(doc *ot.Tree) ([]byte, error)
 }
+
+// SavedFile is a File told of every save that went through, file and meta
+// both, with the document and the bytes the store kept, before the peers
+// hear of it.
+type SavedFile interface {
+	Saved(doc *ot.Tree, data []byte)
+}

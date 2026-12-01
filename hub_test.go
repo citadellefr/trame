@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -659,5 +660,92 @@ func TestMetaIsReadAndSavedBesideTheFile(t *testing.T) {
 	alice.Expect("saved")
 	if got := string(store.Meta["a.txt"]); got != "1" {
 		t.Fatalf("meta saved %q", got)
+	}
+}
+
+// watched is a text file with meta that keeps what every save told it.
+type watched struct {
+	File
+	mu    sync.Mutex
+	saved []string
+	held  chan struct{}
+}
+
+func (w *watched) ReadMeta(*ot.Tree, []byte) error { return nil }
+
+func (w *watched) EncodeMeta(doc *ot.Tree) ([]byte, error) { return w.Encode(doc) }
+
+func (w *watched) Saved(doc *ot.Tree, data []byte) {
+	text, _ := w.Encode(doc)
+	w.mu.Lock()
+	w.saved = append(w.saved, string(text)+"|"+string(data))
+	w.mu.Unlock()
+	if w.held != nil {
+		w.held <- struct{}{}
+		w.held <- struct{}{}
+	}
+}
+
+func (w *watched) calls() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.saved...)
+}
+
+func watchedHub(store Store) (*Hub, *watched) {
+	file := &watched{}
+	return NewHub(store, func(key string, data []byte) (*ot.Tree, File, error) {
+		doc, f, err := Text(key, data)
+		file.File = f
+		return doc, file, err
+	}, fastOptions()), file
+}
+
+func TestSavedIsToldOfASaveBeforeThePeers(t *testing.T) {
+	store := trametest.NewStore()
+	h, file := watchedHub(store)
+	file.held = make(chan struct{})
+	a, _, _ := join(t, h, "a.txt", Peer{ID: "1"})
+	a.Send(`{"t":"op","n":1,"v":0,"d":[{"o":"txt","id":"body","x":[{"i":"X"}]}]}`)
+	a.Expect("ack")
+	<-store.Saves
+	<-file.held
+	a.Quiet()
+	<-file.held
+	a.Expect("saved")
+	if got := file.calls(); len(got) != 1 || got[0] != "X|X" || store.File("a.txt") != "X" {
+		t.Fatalf("saved %q, store %q", got, store.File("a.txt"))
+	}
+}
+
+// metaFailing saves files but not what is kept beside them.
+type metaFailing struct{ *trametest.Store }
+
+func (metaFailing) SaveMeta(context.Context, string, []byte) error { return errors.New("meta full") }
+
+func TestSavedIsNotToldOfAFailedSave(t *testing.T) {
+	for name, c := range map[string]struct {
+		store func(*trametest.Store) Store
+		fail  error
+		err   string
+	}{
+		"file": {func(s *trametest.Store) Store { return s }, errors.New("disk full"), "disk full"},
+		"meta": {func(s *trametest.Store) Store { return metaFailing{s} }, nil, "meta full"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := trametest.NewStore()
+			h, file := watchedHub(c.store(store))
+			a, _, _ := join(t, h, "a.txt", Peer{ID: "1"})
+			store.Fail(c.fail)
+			a.Send(`{"t":"op","n":1,"v":0,"d":[{"o":"txt","id":"body","x":[{"i":"X"}]}]}`)
+			a.Expect("ack")
+			<-store.Saves
+			if f := a.Expect("error"); f.Error != c.err {
+				t.Fatalf("error = %+v", f)
+			}
+			if got := file.calls(); len(got) != 0 {
+				t.Fatalf("saved %q", got)
+			}
+		})
 	}
 }

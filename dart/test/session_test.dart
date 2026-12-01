@@ -383,6 +383,49 @@ void _draftTests() {
     s.replace(0, 0, 'a');
   });
 
+  testWidgets('edits typed offline just before dispose are kept, and no timer is left', (tester) async {
+    final drafts = _Drafts();
+    final s = DocSession(hub.connect, drafts: drafts, draftDelay: const Duration(hours: 1))..start();
+    await tester.runAsync(() async {
+      await pumpEventQueue();
+      await hub.settle();
+      await hub.links.single.drop();
+      await pumpEventQueue();
+    });
+    s.replace(3, 3, ' (a)');
+    s.dispose();
+    await tester.runAsync(pumpEventQueue);
+    expect(drafts.kept, contains(' (a)'));
+  });
+
+  test('flushDraft writes the pending draft at once', () async {
+    final drafts = _Drafts();
+    final s = DocSession(hub.connect, drafts: drafts, draftDelay: const Duration(hours: 1))..start();
+    await pumpEventQueue();
+    await hub.settle();
+    await s.flushDraft();
+    expect(drafts.kept, isNull);
+    await hub.links.single.drop();
+    await pumpEventQueue();
+    s.replace(3, 3, ' (a)');
+    await s.flushDraft();
+    expect(drafts.kept, contains(' (a)'));
+    s.dispose();
+  });
+
+  test('a corrupted draft is told and cleared', () async {
+    final drafts = _Drafts()..kept = '{"base":';
+    final s = DocSession(hub.connect, drafts: drafts)..start();
+    final rejected = <String>[];
+    s.rejections.listen(rejected.add);
+    await pumpEventQueue();
+    await hub.settle();
+    expect(rejected.single, contains('FormatException'));
+    expect(drafts.kept, isNull);
+    expect(s.text, 'one\ntwo');
+    s.dispose();
+  });
+
   test('edits unconfirmed when the app closes are found again and reach the document', () async {
     final drafts = _Drafts();
     final a = DocSession(hub.connect, clientId: 'a', drafts: drafts, draftDelay: const Duration(milliseconds: 20))..start();

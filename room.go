@@ -437,6 +437,9 @@ func (r *room) flush(ctx context.Context) error {
 	if err == nil {
 		err = r.saveMeta(ctx, doc)
 	}
+	if f, ok := r.file.(SavedFile); ok && err == nil {
+		f.Saved(doc, data)
+	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()

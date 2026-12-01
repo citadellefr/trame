@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 — 2026-12-01
+
+- A `File` that implements `SavedFile` is told of every save that went
+  through, the file and what is kept beside it both, with the document and
+  the bytes the store kept, before the peers receive `saved`. It is never
+  told of a failed save, and a `File` without it works as before.
+- A `DocSession` disposed with edits the hub has not confirmed writes their
+  draft at once: the last two seconds typed offline were lost when the
+  editor closed. It clears the draft when everything was confirmed.
+- `DocSession.flushDraft` writes at once the draft the session would write
+  in a moment.
+- A draft that cannot be read is cleared once told in `rejections`, rather
+  than told again at every opening.
+
 ## 0.5.2 — 2026-11-13
 
 - `Hub.Snapshot` returns the state of a document, the `doc` frame a peer
