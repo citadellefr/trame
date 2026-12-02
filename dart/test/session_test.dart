@@ -426,6 +426,26 @@ void _draftTests() {
     s.dispose();
   });
 
+  test('dispose clears a draft whose edits the hub has confirmed since', () async {
+    final drafts = _Drafts();
+    final s = DocSession(hub.connect, drafts: drafts, draftDelay: const Duration(hours: 1))..start();
+    await pumpEventQueue();
+    await hub.settle();
+    await hub.links.single.drop();
+    await pumpEventQueue();
+    s.replace(3, 3, ' (a)');
+    await s.flushDraft();
+    expect(drafts.kept, isNotNull);
+    s.retry();
+    await pumpEventQueue();
+    await hub.settle();
+    expect(hub.text, 'one (a)\ntwo');
+    expect(drafts.kept, isNotNull);
+    s.dispose();
+    await pumpEventQueue();
+    expect(drafts.kept, isNull);
+  });
+
   test('edits unconfirmed when the app closes are found again and reach the document', () async {
     final drafts = _Drafts();
     final a = DocSession(hub.connect, clientId: 'a', drafts: drafts, draftDelay: const Duration(milliseconds: 20))..start();
