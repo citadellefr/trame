@@ -64,6 +64,7 @@ exchanges JSON frames with the hub:
 | hub | `ack`, `nack` | the client's edit `n` applied as revision `v`, or refused and why |
 | both | `eph` | cursors and selections, relayed as they are |
 | hub | `join`, `leave`, `saved`, `error` | people coming and going, saves and why one failed |
+| hub | `beat` | sent with every ping, so that a client notices a dead link |
 
 An edit is a list of changes applied together:
 
